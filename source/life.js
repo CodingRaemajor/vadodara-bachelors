@@ -45,45 +45,76 @@ function vehicleName(c){
  return ({sports:'Sports Coupe',suv:'SUV',sedan:'Sedan',hatch:'Hatchback',pickup:'Pickup',taxi:'Taxi',car:'Hatchback'})[k]||'Car'
 }
 function board(slot){
- const idx=traffic.findIndex(c=>c.slot===slot),c=traffic[idx];
- if(!c||inside||player.ride||hypot(c.x-player.x,c.z-player.z)>12)return toast('Move a little closer to the vehicle.');
+ if(inside)return toast('Step outside first to drive a vehicle.');
+ let idx=traffic.findIndex(c=>c.slot===slot);
+ if(idx<0)return toast('Vehicle is no longer here.');
+ const pre=traffic[idx];
+ if(hypot(pre.x-player.x,pre.z-player.z)>12)return toast('Move a little closer to the vehicle.');
+ if(player.ride)leaveVehicle(false);
+ idx=traffic.findIndex(c=>c.slot===slot);
+ const c=traffic[idx];if(!c)return;
  const {kind,bike,color,x,z,a}=c;
  if(c.parked)traffic.splice(idx,1);
  else Object.assign(c,{link:null,x:-18000,z:0});
- Object.assign(player,{x,z,a,vehicle:{kind,bike,color},car:!bike,ride:true,y:0,vy:0,speed:0,actEnd:0});
- yaw=a;autoDrive=false;pitch=.21;positionCam(1);record();HUD();
- toast(vehicleName(player.vehicle)+' • Drive forward & steer. Press E to exit.')
+ let bx=x,bz=z,br=bike?.44:.92;
+ if(blocked(bx,bz,br)){
+  let found=false;
+  for(let rad=.8;rad<=5.2&&!found;rad+=.8){
+   for(let s=0;s<8;s++){
+    const ang=s*TAU/8,nx=x+sin(ang)*rad,nz=z+cos(ang)*rad;
+    if(!blocked(nx,nz,br)){bx=nx;bz=nz;found=true;break}
+   }
+  }
+ }
+ Object.assign(player,{x:bx,z:bz,a,vehicle:{kind,bike,color},car:!bike,ride:true,y:0,vy:0,speed:0,lean:0,actEnd:0});
+ yaw=a;autoDrive=false;pitch=.18;positionCam(1);record();HUD();
+ toast(vehicleName(player.vehicle)+' • W/S drive, A/D steer, E or F exit')
 }
-const exitOffsets=[-1,1,2,-2];
+const exitOffsets=[-1,1,2,-2,3,-3];
 function leaveVehicle(step=true){
- const c=player.vehicle;if(!c)return;
+ const c=player.vehicle;
+ if(!c){
+  if(!player.ride)return;
+  Object.assign(player,{car:false,ride:false,speed:0,lean:0});autoDrive=false;
+  positionCam(1);record();HUD();toast('Exited vehicle.');return
+ }
  const {x,z,a}=player;
  traffic.push({...c,x,z,a,s:1,parked:true,slot:fleetID++});
  if(traffic.filter(n=>n.parked).length>32)traffic.splice(traffic.findIndex(n=>n.parked),1);
  Object.assign(player,{car:false,ride:false,vehicle:null,speed:0,lean:0});autoDrive=false;
  if(!step)return;
  for(let i=0;i<exitOffsets.length;i++){
-  const s=exitOffsets[i],r=c.bike?.98:1.56,dx=x+r*cos(a)*s,dz=z-r*sin(a)*s;
-  if(!blocked(dx,dz,.25)){player.x=dx;player.z=dz;break}
+  const s=exitOffsets[i],r=c.bike?.98:1.68,dx=x+r*cos(a)*s,dz=z-r*sin(a)*s;
+  if(!blocked(dx,dz,.25)&&!trafficHit(player,dx,dz,.25)){player.x=dx;player.z=dz;break}
  }
  positionCam(1);record();HUD();toast('Vehicle parked here.')
 }
 function car(){
  if(player.vehicle)return leaveVehicle();
- if(!bag().car)return kit();
- if(inside||courier)return toast('Go outside and finish your job before driving the car.');
- if(!player.car&&blocked(player.x,player.z,1))return toast('Move to an open spot for the car.');
- autoDrive=false;player.actEnd=0;player.car=!(player.car&&player.ride);player.ride=player.car;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
- toast(player.car?'Car • Drive forward & steer':'Exited car')
+ if(player.car&&player.ride)return leaveVehicle();
+ if(!bag().car){toast('Buy Car Keys (₹350) in Gear — or press E beside any parked car!');return kit()}
+ if(inside)return toast('Step outside the flat first.');
+ if(blocked(player.x,player.z,.78)||trafficHit(player,player.x,player.z,.95)){
+  let found=false;
+  for(let rad=.8;rad<=4.2&&!found;rad+=.8){
+   for(let s=0;s<8;s++){
+    const ang=s*TAU/8,nx=player.x+sin(ang)*rad,nz=player.z+cos(ang)*rad;
+    if(!blocked(nx,nz,.78)&&!trafficHit(player,nx,nz,.78)){player.x=nx;player.z=nz;found=true;break}
+   }
+  }
+  if(!found)return toast('Move to an open spot for the car.')
+ }
+ autoDrive=false;player.actEnd=0;player.car=true;player.ride=true;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
+ toast(vehicleName({kind:['suv','sports','sports','sedan'][player.id%4]})+' • W/S drive, A/D steer, E or F exit')
 }
 function ride(){
- if(player.vehicle)return leaveVehicle();
+ if(player.ride)return leaveVehicle();
  autoDrive=false;
  if(inside)return toast('Step outside the flat first.');
  if(player.y>0)return;
- if(!player.ride&&blocked(player.x,player.z,.46))return toast('Move to an open spot for the scooter.');
- player.actEnd=0;player.ride=player.car||!player.ride;player.car=false;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
- toast(player.ride?'Scooter • Drive forward & steer':'Got off scooter')
+ if(blocked(player.x,player.z,.46))return toast('Move to an open spot for the scooter.');
+ player.actEnd=0;player.ride=true;player.car=false;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
+ toast('Scooter • W/S drive, A/D steer, E or F exit')
 }
 function jump(){
  autoDrive=false;
@@ -120,7 +151,7 @@ function invoke(cmd){
    }
   }
   for(let i=0;i<traffic.length;i++){const c=traffic[i];if(!c.parked&&hypot(c.x-player.x,c.z-player.z)<13){c.delay=0;reacted=true}}
-  if(reacted&&player.ride)toast('Honk! Clear the road!');
+  if(player.ride)toast(reacted?'Honk! Clear the road!':'Honk! Honk!');
   return
  }
  if(cmd==='car')return car();
@@ -214,7 +245,7 @@ function trafficHit(d,cx,cz,r){
   if(d1<r*r){
    const dx0=d.x-c.x,dz0=d.z-c.z;
    const ex0=max(0,abs(dx0*ca-dz0*sa)-cw),ez0=max(0,abs(dx0*sa+dz0*ca)-cl);
-   if(d1<=ex0*ex0+ez0*ez0)return true
+   if(d1<ex0*ex0+ez0*ez0-1e-6)return true
   }
  }
  return false
@@ -244,11 +275,11 @@ function move(dt){
  const spd=abs(d.speed);
  if(d.ride){
   const steerIn=clamp(u+turnKey*.85,-1,1);
-  const steerRate=mix(1.15,2.45,clamp(spd/4.5,0,1))/(1+max(0,spd-8)*.024);
+  const rollFactor=clamp(spd/1.8,0,1);
+  const steerRate=mix(1.35,2.45,clamp(spd/4.5,0,1))/(1+max(0,spd-8)*.024);
   if(!autoDrive){
-   d.a+=dt*steerIn*steerRate*(d.speed<-.5?-1:1);
-   if(d.speed>.8)yaw=angle(yaw,d.a,1-Math.exp(-dt*(2.6+clamp(spd/14,0,1.8))));
-   else if(abs(steerIn)>.05&&d.speed>-.5)yaw=angle(yaw,d.a,1-Math.exp(-dt*3.5))
+   d.a+=dt*steerIn*steerRate*rollFactor*(d.speed<-.5?-1:1);
+   if(abs(d.speed)>.8)yaw=angle(yaw,d.a,1-Math.exp(-dt*(2.6+clamp(spd/14,0,1.8))))
   }
   dir=d.a;
   const vk=d.vehicle?.kind||(d.car?['suv','sports','sports','sedan'][d.id%4]:'');
@@ -268,7 +299,7 @@ function move(dt){
  const goalLean=d.ride&&!d.car?turnInput*clamp(abs(d.speed)/8.5,0,1)*.28:0;
  d.lean=mix(d.lean||0,goalLean,1-Math.exp(-dt*9));
  if(!d.ride||autoDrive)d.a=angle(d.a,dir,1-Math.exp(-dt*(d.ride?11:18)));
- const dx=sin(dir)*d.speed*dt,dz=cos(dir)*d.speed*dt,r=d.ride?(d.car?.965:.44):.246;
+ const dx=sin(dir)*d.speed*dt,dz=cos(dir)*d.speed*dt,r=d.ride?(d.car?.92:.44):.246;
  let oldX=d.x,oldZ=d.z;
  if(abs(u)+abs(v)+abs(turnKey)>.09)autoDrive=false;
  routeStep(dt);
@@ -277,6 +308,7 @@ function move(dt){
  const delta=hypot(d.x-oldX,d.z-oldZ);
  if(!autoDrive)d.p+=delta*(d.ride?3.15:mix(4.25,2.62,clamp((abs(d.speed)-2.9)/2.8,0,1)));
  if(delta<.0001&&goalSpeed!==0&&!d.ride)d.speed=0;
+ else if(d.ride&&!autoDrive&&delta<abs(d.speed)*dt*.15&&abs(d.speed)>.15)d.speed*=Math.exp(-dt*12);
  if(d.y>0||d.vy>0){
   d.vy-=10.3*dt;d.y+=d.vy*dt;
   if(d.y<=0){d.y=d.vy=0}
@@ -386,7 +418,7 @@ function updateDriveHUD(){
  }
  if(inside||!player?.ride){if(!el.hidden)el.hidden=true;return}
  if(el.hidden)el.hidden=false;
- const vType=player.vehicle?vehicleName(player.vehicle):player.car?'Car':'Scooter';
+ const vType=player.vehicle?vehicleName(player.vehicle):player.car?vehicleName({kind:['suv','sports','sports','sedan'][player.id%4]}):'Scooter';
  const spd=typeof autoDrive!=='undefined'&&autoDrive?74:Math.round(abs(player.speed)*3.6);
  const kmh=num(spd)+' km/h';
  const lText=headlights?'Lights ON':'Lights OFF';
@@ -394,7 +426,7 @@ function updateDriveHUD(){
  if(key===lastDriveKey)return;
  lastDriveKey=key;
  if(el.dataset.managed==='1'||el.children.length===0){
-  el.innerHTML=`<span>${vType}</span><b>${kmh}</b><button type="button" data-act="lights">${lText}</button><button type="button" data-act="horn">Horn</button>`
+  el.innerHTML=`<span>${vType}</span><b>${kmh}</b><button type="button" data-act="lights" class="${headlights?'boost':''}">${lText}</button><button type="button" data-act="horn">Horn</button><button type="button" data-act="leave">Exit</button>`
  }else{
   const spdEl=el.querySelector('.speed,b');if(spdEl&&spdEl.textContent!==kmh)spdEl.textContent=kmh;
   const typeEl=el.querySelector('.kind,span');if(typeEl&&typeEl.textContent!==vType)typeEl.textContent=vType;

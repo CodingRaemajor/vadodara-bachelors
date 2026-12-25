@@ -223,20 +223,24 @@ function HUD(){
   candidate(r,'friend:'+d.id,'Talk to '+n)
  }
  if(!inside){
-  let best=5;
+  let best=5.6;
   for(const c of traffic){
    const r=hypot(c.x-player.x,c.z-player.z);
-   if(r<10&&r>.6&&!player.ride){
-    const label='Ride '+vehicleName(c);
-    if(r<best&&(!focus||focus.cmd.startsWith('board:')||r<nearest+.14)){best=r;focus={cmd:'board:'+c.slot,text:label}}
+   if(r<best&&!player.ride){
+    const label=(c.bike?'Ride ':'Drive ')+vehicleName(c);
+    if(!focus||focus.cmd.startsWith('board:')||r<3.4||r<nearest+1.15){best=r;focus={cmd:'board:'+c.slot,text:label}}
    }
   }
-  if(player.vehicle)focus={cmd:'leave',text:(player.vehicle.bike?'Get off ':'Exit ')+vehicleName(player.vehicle)}
+  if(player.ride){
+   const vInfo=player.vehicle||{kind:player.car?['suv','sports','sports','sedan'][player.id%4]:'bike',bike:!player.car};
+   focus={cmd:'leave',text:(vInfo.bike?'Get off ':'Exit ')+vehicleName(vInfo)}
+  }
  }
  for(let e of marks.values())if(!e.hidden)e.hidden=true;
  const next=focus?.text||'';
  if(next!==focusLine){focusLine=next;prompt.hidden=!next;prompt.innerHTML='<kbd>E</kbd>'+icon('chat',16)+next}
  $('bike').hidden=inside;$('bike').classList.toggle('boost',player.ride);
+ $('bike').title=player.ride?(player.car?'Exit Car':'Get off Scooter'):'Scooter';
  if(player.ride!==ridingHud){
   ridingHud=player.ride;$('jump').innerHTML=ridingHud?icon('pause',19):icon('jump',23)
  }
@@ -266,7 +270,7 @@ function bind(){
   if(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyE','KeyV','KeyF','KeyR','KeyC','Space','ShiftLeft','ShiftRight'].includes(e.code)){
    e.preventDefault();e.stopImmediatePropagation();worldKeys.add(e.code);
    if(!e.repeat){
-    const what={KeyE:'select',KeyV:'bike',KeyF:'work',KeyR:'sprint',Space:'jump',KeyC:'zoom'}[e.code];
+    const what={KeyE:'select',KeyV:'bike',KeyF:(player?.ride||focus?.cmd?.startsWith('board:'))?'select':'work',KeyR:'sprint',Space:'jump',KeyC:'zoom'}[e.code];
     if(what)invoke(what)
    }
   }

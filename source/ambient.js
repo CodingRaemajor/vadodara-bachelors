@@ -29,6 +29,25 @@ const FLEET_ROSTER=[
  {kind:'sedan',color:0x7d2331,bike:false},
  {kind:'pickup',color:0x8a5b38,bike:false}
 ];
+function ensureClearParking(){
+ if(!localTiles.length)return;
+ for(let i=0;i<traffic.length;i++){
+  const c=traffic[i];if(!c.parked||c.x<-10000)continue;
+  if(abs(c.x-player.x)>55||abs(c.z-player.z)>55)continue;
+  const br=c.bike?.45:.98;
+  if(!worldBlocked(c.x,c.z,br))continue;
+  for(let rad=1.0;rad<=6.5;rad+=1.0){
+   let moved=false;
+   for(let s=0;s<8;s++){
+    const ang=s*TAU/8,nx=c.x+sin(ang)*rad,nz=c.z+cos(ang)*rad;
+    if(!worldBlocked(nx,nz,br)&&!traffic.some(t=>t!==c&&t.x>-10000&&hypot(t.x-nx,t.z-nz)<(c.bike||t.bike?2.5:4.2))){
+     c.x=nx;c.z=nz;moved=true;break
+    }
+   }
+   if(moved)break
+  }
+ }
+}
 function parkNear(key,sideOff,fwdOff,kind,color,bike=false,yawOff=0){
  const s=sites[key];if(!s)return;
  const [u,v,a]=s;
@@ -36,7 +55,7 @@ function parkNear(key,sideOff,fwdOff,kind,color,bike=false,yawOff=0){
  if(localTiles.length&&worldBlocked(x,z,bike?.55:1.15))return;
  for(let i=0;i<traffic.length;i++){
   const c=traffic[i];if(c.x<-10000)continue;
-  if(hypot(c.x-x,c.z-z)<(bike||c.bike?2.6:4.2))return
+  if(hypot(c.x-x,c.z-z)<(bike||c.bike?2.6:4.6))return
  }
  traffic.push({x,z,a:a+yawOff,color,bike,kind,parked:true,s:1,slot:fleetID++})
 }
@@ -229,7 +248,7 @@ function startWorld(load){
  if(inside)S.loc='home';
  lastLoc=S.loc;courier=rec?.job||null;if(courier){courier.pickupKey||='market';courier.destKey||='manjal'}
  pitch=.165;yaw=rec?.yaw??(inside?atan2(-player.x,-84-player.z):player.a);cinema=0;follow=4.12;
- if(!inside)refreshLand();
+ if(!inside){refreshLand();ensureClearParking()}
  if(courier)faceRoute();
  positionCam(1)
 }
@@ -240,7 +259,7 @@ function useDoor(force=false){
  clearPath();
  if(inside){
   inside=false;
-  const [x,z,a]=sites.home;Object.assign(player,{x,z,a,sitting:false});refreshLand()
+  const [x,z,a]=sites.home;Object.assign(player,{x,z,a,sitting:false});refreshLand();ensureClearParking()
  }else{
   leaveVehicle(false);inside=true;heroes.forEach(sit);stand(player)
  }
@@ -258,7 +277,7 @@ function destinationTrip(k){
  if(courier)stopJob();clearPath();leaveVehicle(false);
  inside=false;lastLoc=S.loc=k;bag().visits[k]=true;
  let [x,z,a]=sites[k];Object.assign(player,{x,z,a,speed:0,ride:false,car:false,vy:0,y:0,actEnd:0});
- yaw=a;pitch=.135;cinema=.5;refreshLand();positionCam(1);record()
+ yaw=a;pitch=.135;cinema=.5;refreshLand();ensureClearParking();positionCam(1);record()
 }
 const lounge=document.createElement('section');
 function introCamera(){

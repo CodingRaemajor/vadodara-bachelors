@@ -232,6 +232,8 @@ body:has(#delivery:not([hidden])) #toast{top:21%}
  body.roaming #toast{top:calc(var(--top) + 220px);font-size:13.5px}
  body.roaming:has(:is(#delivery,#gps):not([hidden])) #toast{top:calc(var(--top) + 266px)}
  body.roaming:has(#delivery:not([hidden])):has(#gps:not([hidden])) #toast{top:calc(var(--top) + 312px)}
+ #drivehud{max-width:96vw;gap:5px;padding:4px 8px}
+ #drivehud button{padding:0 7px;font-size:11.5px;height:26px}
  .roaming #saying{top:auto;bottom:calc(24% + 152px);max-width:88vw}
 }
 
