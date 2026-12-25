@@ -108,7 +108,9 @@ function clipped(a,b,c,co,mat,k){
  raster(tmp[0],tmp[1],tmp[2],co,mat,k);if(tmp.length===4)raster(tmp[0],tmp[2],tmp[3],co,mat,k)
 }
 // Scan conversion with reciprocal depth and perspective-correct texture coordinates.
+const pbrMats=new Set(['paint','glass','alloy','rubber','skin','cloth']);
 function raster(a,b,c,co,mat,k){
+ if(mat&&pbrMats.has(mat))mat='';
  if((a.x<0&&b.x<0&&c.x<0)||(a.x>W&&b.x>W&&c.x>W)||(a.y<0&&b.y<0&&c.y<0)||(a.y>H&&b.y>H&&c.y>H))return;
  let tmp;
  if(a.y>b.y){tmp=b;b=a;a=tmp}if(b.y>c.y){tmp=c;c=b;b=tmp}if(a.y>b.y){tmp=b;b=a;a=tmp}
@@ -166,11 +168,15 @@ const batches=[];let batch=[],ox=0,oy=0,oz=0,cs=1,sn=0;
 function origin(x=0,y=0,z=0,a=0){ox=x;oy=y;oz=z;cs=cos(a);sn=sin(a)}
 function point(x,y,z,u=0,v=0){
  const px=ox+x*cs+z*sn,py=oy+y,pz=oz+z*cs-x*sn;
- if(!dynamic)return {px,py,pz,u,v,lit:1,x:0,y:0,q:0,cx:0,cy:0,d:0,id:-1};
+ if(!dynamic)return {px,py,pz,u,v,lit:1,nx:0,ny:0,nz:0,hasN:false,x:0,y:0,q:0,cx:0,cy:0,d:0,id:-1};
  const id=pointIndex++;
  let p=vertexPool[id];
- if(!p)return vertexPool[id]={px,py,pz,u,v,lit:1,x:0,y:0,q:0,cx:0,cy:0,d:0,id:-1};
- p.px=px;p.py=py;p.pz=pz;p.u=u;p.v=v;p.lit=1;p.id=-1;return p
+ if(!p)return vertexPool[id]={px,py,pz,u,v,lit:1,nx:0,ny:0,nz:0,hasN:false,x:0,y:0,q:0,cx:0,cy:0,d:0,id:-1};
+ p.px=px;p.py=py;p.pz=pz;p.u=u;p.v=v;p.lit=1;p.hasN=false;p.id=-1;return p
+}
+function nrm(p,lx,ly,lz){
+ const l=hypot(lx,ly,lz)||1;lx/=l;ly/=l;lz/=l;
+ p.nx=lx*cs+lz*sn;p.ny=ly;p.nz=lz*cs-lx*sn;p.hasN=true;return p
 }
 function tri(a,b,c,color,mat='',k=1){
  if(!dynamic){batch.push({a,b,c,color,mat,k});return}
@@ -183,7 +189,7 @@ function tri(a,b,c,color,mat='',k=1){
 }
 function quad(a,b,c,d,col,mat='',k=1){tri(a,b,c,col,mat,k);tri(a,c,d,col,mat,k)}
 function panel(a,b,c,d,mat,k=1,col=0xffffff){
- quad(point(...a,0,0),point(...b,1,0),point(...c,1,1),point(...d,0,1),col,mat,k)
+ quad(point(a[0],a[1],a[2],0,0),point(b[0],b[1],b[2],1,0),point(c[0],c[1],c[2],1,1),point(d[0],d[1],d[2],0,1),col,mat,k)
 }
 function wall(x,y,z,w,h,mat,k=1){panel([x-w/2,y+h,z],[x+w/2,y+h,z],[x+w/2,y,z],[x-w/2,y,z],mat,k)}
 function floorTile(x,y,z,w,d,mat,k=1){panel([x-w/2,y,z+d/2],[x+w/2,y,z+d/2],[x+w/2,y,z-d/2],[x-w/2,y,z-d/2],mat,k)}

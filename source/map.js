@@ -19,7 +19,7 @@ function shortest(start,end){
  const path=[];for(let k=end;k>=0;k=prev[k]){path.push(k);if(k===start)break}
  return path.reverse()
 }
-function clearPath(){route=[];routeIdx=0;autoDrive=false;goalSite='';$('gps').hidden=true}
+function clearPath(){route=[];routeIdx=0;autoDrive=false;goalSite='';pinNode=-1;$('gps').hidden=true}
 function navigate(id,label,auto=false){
  route=shortest(closestNode(player.x,player.z),id);routeIdx=0;autoDrive=auto;routeName=label;traced=0;
  let sum=0;for(let i=route.length-1;i>0;i--)sum+=distNode(route[i-1],route[i]);traced=sum;
@@ -34,7 +34,7 @@ function routeStep(dt){
  while(d<(autoDrive?.65:4)&&routeIdx<route.length-1){
   let i=n;n=route[++routeIdx];traced-=distNode(i,n);dx=ix(n)-player.x;dz=iz(n)-player.z;d=hypot(dx,dz)
  }
- if(d<2.62&&routeIdx===route.length-1&&!courier){toast(routeName+' પહોંચી ગયા!');clearPath();return}
+ if(d<2.62&&routeIdx===route.length-1&&!courier){toast('Arrived at '+routeName+'!');clearPath();return}
  if(autoDrive){
   const dir=atan2(dx,dz);
   player.ride=true;player.speed=0;
@@ -43,11 +43,14 @@ function routeStep(dt){
   const u=min(1,dt*20.5/max(d,.0001));player.x+=dx*u;player.z+=dz*u;player.p+=dt*45
  }
 }
+let lastGpsText='';
 function gpsHUD(){
- if(!route.length||inside){$('gps').hidden=true;return}
+ const gEl=$('gps');
+ if(!route.length||inside){if(!gEl.hidden)gEl.hidden=true;return}
  const n=route[routeIdx],d=max(0,traced)+hypot(ix(n)-player.x,iz(n)-player.z);
- $('gps').hidden=false;
- $('auto').textContent=(autoDrive?'જાતે ચલાવો':'આપમેળે ચલાવો')+' • '+(d>320?num((d/320).toFixed(1))+' કિમી':num(Math.ceil(d/scale))+' મી.')
+ if(gEl.hidden)gEl.hidden=false;
+ const txt=(autoDrive?'Stop Auto-Drive':'Auto-Drive')+' • '+(d>320?num((d/320).toFixed(1))+' km':num(Math.ceil(d/scale))+' m');
+ if(txt!==lastGpsText){lastGpsText=txt;$('auto').textContent=txt}
 }
 function drawRoute(g,mag){
  if(!route.length)return;
@@ -72,19 +75,49 @@ function actualRadar(g){
  }
  g.drawImage(radarCache,localTiles[0].x,localTiles[0].z,220,220);
  drawRoute(g,mag);
- for(const [k,[x,z]] of Object.entries(sites)){
+ for(const k in sites){
+  const s=sites[k],x=s[0],z=s[1];
   if(hypot(x-player.x,z-player.z)>110)continue;
   g.fillStyle=k===goalSite?'#ffc82e':'#13bba2';g.beginPath();g.arc(x,z,5/mag,0,TAU);g.fill()
+ }
+ if(goalSite&&sites[goalSite]){
+  const [gx,gz]=sites[goalSite];
+  if(hypot(gx-player.x,gz-player.z)<=115){
+   g.strokeStyle='#ffb326';g.lineWidth=2.4/mag;g.beginPath();g.arc(gx,gz,9/mag,0,TAU);g.stroke()
+  }
+ }else if(pinNode>=0){
+  const px=ix(pinNode),pz=iz(pinNode);
+  if(hypot(px-player.x,pz-player.z)<=115){
+   g.strokeStyle='#ffb326';g.lineWidth=2.4/mag;g.beginPath();g.arc(px,pz,8.5/mag,0,TAU);g.stroke();
+   g.fillStyle='#ffc82e';g.beginPath();g.arc(px,pz,4.2/mag,0,TAU);g.fill()
+  }
+ }
+ if(typeof courier!=='undefined'&&courier){
+  const pKey=courier.pickupKey||'market',dKey=courier.destKey||'manjal';
+  if(sites[pKey]){
+   const [px,pz]=sites[pKey];
+   if(hypot(px-player.x,pz-player.z)<=115){
+    g.strokeStyle=courier.loaded?'#4df4bb':'#ffd02c';g.lineWidth=2.2/mag;g.beginPath();g.arc(px,pz,9.5/mag,0,TAU);g.stroke();
+    g.fillStyle=courier.loaded?'#4df4bb':'#ffd02c';g.beginPath();g.arc(px,pz,4.8/mag,0,TAU);g.fill()
+   }
+  }
+  if(sites[dKey]){
+   const [dx,dz]=sites[dKey];
+   if(hypot(dx-player.x,dz-player.z)<=115){
+    g.strokeStyle='#ff7a2e';g.lineWidth=2.5/mag;g.beginPath();g.arc(dx,dz,(courier.loaded?10.5:8.5)/mag,0,TAU);g.stroke();
+    g.fillStyle=courier.loaded?'#ff5e3a':'#ffb338';g.beginPath();g.arc(dx,dz,5/mag,0,TAU);g.fill()
+   }
+  }
  }
  for(const d of crowd)if(d.key){g.fillStyle='#fce08d';g.beginPath();g.arc(d.x,d.z,3/mag,0,TAU);g.fill()}
 }
 function openAtlas(){
  const holder=Object.entries(areas).map(([k,[n,,,l,ic]])=>row('travel:'+k,ic,n,l)).join('');
- dialog('વડોદરા',`<div class="maplayout"><div class="mapview"><canvas id="atlas" aria-label="વડોદરાનો રસ્તાનો નકશો"></canvas><div class="mapTools"><button id="bigger">+</button><button id="smaller">−</button><button id="here">${icon('pin')}</button></div><div class="legal"><a target="_blank" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="roads.js" download>ODbL 1.0</a></div><button id="mapride" hidden></button></div><div class="areaBar"><input id="findArea" placeholder="વિસ્તાર શોધો" aria-label="વિસ્તાર શોધો"><div id="listArea">${holder}</div></div></div>`, 'નકશો ખેંચો • કોઈ પણ રસ્તા પર દબાવીને માર્ગ પસંદ કરો','atlasWin');
+ dialog('Vadodara',`<div class="maplayout"><div class="mapview"><canvas id="atlas" aria-label="Vadodara street map"></canvas><div class="mapTools"><button id="bigger">+</button><button id="smaller">−</button><button id="here">${icon('pin')}</button></div><div class="legal"><a target="_blank" href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · <a href="roads.js" download>ODbL 1.0</a></div><button id="mapride" hidden></button></div><div class="areaBar"><input id="findArea" placeholder="Search area" aria-label="Search area"><div id="listArea">${holder}</div></div></div>`,'Drag map • Click any road to set a route','atlasWin');
  const c=$('atlas'),g=c.getContext('2d');
  let w,h,mag=0,x=inside?sites.home[0]:player.x,z=inside?sites.home[1]:player.z,drag=null,labels=[],point=-1;
  const list=$('listArea');
- $('findArea').oninput=e=>{for(let el of list.children)el.hidden=!el.textContent.includes(e.target.value.trim())};
+ $('findArea').oninput=e=>{const q=e.target.value.trim().toLowerCase();for(let el of list.children)el.hidden=!el.textContent.toLowerCase().includes(q)};
  function draw(){
   const r=c.getBoundingClientRect();w=r.width;h=r.height;if(!w||!h)return;
   c.width=w*1.5;c.height=h*1.5;g.scale(1.5,1.5);mag=clamp(mag||min(w,h)/2210,.04,6);
@@ -109,6 +142,38 @@ function openAtlas(){
   }
 
   dot(...pos(...(inside?sites.home:[player.x,player.z])),7.5,'#ffcc32');
+  if(goalSite&&sites[goalSite]){
+   const [gu,gv]=pos(...sites[goalSite]);
+   if(gu>=-20&&gu<=w+20&&gv>=-20&&gv<=h+20){
+    g.beginPath();g.arc(gu,gv,11,0,TAU);g.lineWidth=3;g.strokeStyle='#ffb326';g.stroke();
+    dot(gu,gv,5.5,'#ffcc32')
+   }
+  }else if(pinNode>=0){
+   const [pu,pv]=pos(ix(pinNode),iz(pinNode));
+   if(pu>=-20&&pu<=w+20&&pv>=-20&&pv<=h+20){
+    g.beginPath();g.arc(pu,pv,10.5,0,TAU);g.lineWidth=2.8;g.strokeStyle='#ffb326';g.stroke()
+   }
+  }
+  if(typeof courier!=='undefined'&&courier){
+   const pKey=courier.pickupKey||'market',dKey=courier.destKey||'manjal';
+   const drawMissionTag=(u,v,text,ringCol,dotCol,rad)=>{
+    if(u<-24||u>w+24||v<-24||v>h+24)return;
+    g.beginPath();g.arc(u,v,rad,0,TAU);g.lineWidth=2.8;g.strokeStyle=ringCol;g.stroke();
+    dot(u,v,6,dotCol);
+    const tw=g.measureText(text).width/2+7;
+    g.fillStyle='#101c22f0';g.beginPath();g.roundRect(u-tw,v+10,tw*2,20,6);g.fill();
+    g.lineWidth=1.2;g.strokeStyle=ringCol;g.stroke();
+    g.fillStyle=ringCol;g.fillText(text,u,v+25)
+   };
+   if(sites[pKey]){
+    const [pu,pv]=pos(...sites[pKey]);
+    drawMissionTag(pu,pv,'Pickup • '+sectors[pKey],courier.loaded?'#4df4bb':'#ffd02c',courier.loaded?'#4df4bb':'#ffd02c',courier.loaded?9.5:13)
+   }
+   if(sites[dKey]){
+    const [du,dv]=pos(...sites[dKey]);
+    drawMissionTag(du,dv,'Drop • '+sectors[dKey],'#ff7a2e',courier.loaded?'#ff5e3a':'#ffb338',courier.loaded?13:10)
+   }
+  }
   if(point>=0)dot(...pos(ix(point),iz(point)),7,'#f77461')
  }
  function zoom(q){mag=clamp(mag*q,.04,6);draw()}
@@ -123,14 +188,14 @@ function openAtlas(){
  c.onpointercancel=()=>drag=null;
  c.onpointerup=e=>{
   if(!drag)return;const prev=drag;drag=null;
-  if(hypot(e.clientX-prev[0],e.clientY-prev[1])>6)return;
+  if(hypot(e.clientX-prev[0],e.clientY-prev[1])>6||!w||!h||!mag)return;
   const r=c.getBoundingClientRect(),u=e.clientX-r.left,v=e.clientY-r.top;
   const l=labels.find(([a,b,t])=>abs(u-a)<t+2&&v>b-30&&v<b+2);
   if(l){travel(l[3]);return}
   point=closestNode(clamp(x+(u-w/2)/mag,-4500,4500),clamp(z+(h/2-v)/mag,-4900,4900));
-  $('mapride').hidden=false;$('mapride').textContent=sectors[district(ix(point),iz(point))]+' • અહીં જાઓ';draw()
+  $('mapride').hidden=false;$('mapride').textContent=sectors[district(ix(point),iz(point))]+' • Go Here';draw()
  };
- $('mapride').onclick=()=>{if(courier)return jobDetails();dismiss();if(inside)door();clearPath();navigate(point,'પસંદ કરેલી જગ્યા',true)};
+ $('mapride').onclick=()=>{if(typeof courier!=='undefined'&&courier)return jobDetails();if(point<0)return;dismiss();if(inside)door();clearPath();pinNode=point;navigate(point,sectors[district(ix(point),iz(point))]||'Selected Spot',true)};
  requestAnimationFrame(draw)
 }
 
@@ -143,7 +208,7 @@ function streetDirections(){
   if(hypot(x-player.x,z-player.z)>65)break;
   if(seg>.001)while(step<seg){
    origin(prevX+dx*step/seg,.042,prevZ+dz*step/seg,atan2(dx,dz));
-   for(let s of [-1,1])quad(point(0,0,.51),point(.45*s,0,-.08),point(.45*s,0,-.33),point(0,0,.23),0xffd022);
+   for(let s=-1;s<=1;s+=2)quad(point(0,0,.51),point(.45*s,0,-.08),point(.45*s,0,-.33),point(0,0,.23),0xffd022);
    step+=5
   }
   step-=seg;prevX=x;prevZ=z

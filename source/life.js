@@ -1,8 +1,30 @@
 
 const heroes=[],crowd=[],traffic=[],worldKeys=new Set(),control={x:0,z:0,run:false};
-let inside=false,yaw=.066,pitch=.125,follow=3.9,previous=0,clock=0,lastSave=0,lastHud=0,steps=0,nowDay=0,focus=null,goalSite='',turn=0,focusLine='',started=false,player,lastI=-1,lastLoc='',wasMoving=false,mode='live',cinema=0,stepClock=0;
+let inside=false,yaw=.066,pitch=.125,follow=3.9,camMode=0,camFovBoost=1,previous=0,clock=0,lastSave=0,lastHud=0,steps=0,nowDay=0,focus=null,goalSite='',turn=0,focusLine='',started=false,player,lastI=-1,lastLoc='',wasMoving=false,mode='live',cinema=0,stepClock=0,headlights=true,hornT=0,hornCtx=null;
 const markLayer=$('markers'),prompt=$('interact'),mapCtx=$('radar').getContext('2d'),stage=$('stage');
-function body(x,z,id,a=0){return {x,z,id,a,p:0,y:0,vy:0,speed:0,ride:false,wave:false}}
+const riding=()=>!!player?.ride;
+function body(x,z,id,a=0){return {x,z,id,a,p:0,y:0,vy:0,speed:0,lean:0,ride:false,wave:false}}
+function playHorn(){
+ if(!S.sound)return;
+ try{
+  const AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return;
+  if(!hornCtx)hornCtx=new AC();
+  if(hornCtx.state==='suspended')hornCtx.resume().catch(()=>{});
+  const t=hornCtx.currentTime,kind=player?.vehicle?.kind||(player?.car?'car':player?.ride?'bike':'');
+  const freqs=kind==='sports'?[310,392]:kind==='suv'||kind==='pickup'?[295,370]:kind==='car'||kind==='sedan'||kind==='hatch'||kind==='taxi'?[370,466]:kind==='auto'?[415,523]:[520,655],dur=kind==='suv'||kind==='pickup'?.32:kind==='auto'||kind==='bike'?.2:.26;
+  for(const f of freqs){
+   const osc=hornCtx.createOscillator(),gain=hornCtx.createGain(),flt=hornCtx.createBiquadFilter();
+   osc.type='sawtooth';osc.frequency.setValueAtTime(f,t);
+   flt.type='lowpass';flt.frequency.setValueAtTime(1650,t);
+   gain.gain.setValueAtTime(.001,t);
+   gain.gain.exponentialRampToValueAtTime(.085,t+.018);
+   gain.gain.exponentialRampToValueAtTime(.001,t+dur);
+   osc.connect(flt);flt.connect(gain);gain.connect(hornCtx.destination);
+   osc.start(t);osc.stop(t+dur+.02)
+  }
+ }catch{}
+}
 const buildPeople=populate,resetWorld=startWorld,switchActor=handoff,snapTo=destinationTrip,door=useDoor;
 
 function record(){
@@ -13,49 +35,55 @@ function record(){
 }
 function setTarget(k){
  if(courier)return jobDetails();dismiss();if(inside)door();goalSite=k;
- navigate(navNodes[k],sectors[k]);toast('પીળો રસ્તો જુઓ અથવા આપમેળે ચલાવો.')
+ navigate(navNodes[k],sectors[k]);toast('Follow the yellow route or toggle Autopilot.')
 }
 let fleetID=100;
-function vehicleName(c){return c.kind==='auto'?'રિક્ષા':c.bike?'બાઇક':'કાર'}
+function vehicleName(c){
+ const k=c?.kind;
+ if(k==='auto')return 'Auto';
+ if(k==='bike'||c?.bike)return 'Scooter';
+ return ({sports:'Sports Coupe',suv:'SUV',sedan:'Sedan',hatch:'Hatchback',pickup:'Pickup',taxi:'Taxi',car:'Hatchback'})[k]||'Car'
+}
 function board(slot){
  const idx=traffic.findIndex(c=>c.slot===slot),c=traffic[idx];
- if(!c||inside||player.ride||hypot(c.x-player.x,c.z-player.z)>12)return toast('વાહનની થોડી નજીક જાઓ.');
+ if(!c||inside||player.ride||hypot(c.x-player.x,c.z-player.z)>12)return toast('Move a little closer to the vehicle.');
  const {kind,bike,color,x,z,a}=c;
  if(c.parked)traffic.splice(idx,1);
  else Object.assign(c,{link:null,x:-18000,z:0});
  Object.assign(player,{x,z,a,vehicle:{kind,bike,color},car:!bike,ride:true,y:0,vy:0,speed:0,actEnd:0});
  yaw=a;autoDrive=false;pitch=.21;positionCam(1);record();HUD();
- toast(vehicleName(player.vehicle)+' • આગળ જાઓ અને વળો. ઊતરવા ઈ દબાવો.')
+ toast(vehicleName(player.vehicle)+' • Drive forward & steer. Press E to exit.')
 }
+const exitOffsets=[-1,1,2,-2];
 function leaveVehicle(step=true){
  const c=player.vehicle;if(!c)return;
  const {x,z,a}=player;
  traffic.push({...c,x,z,a,s:1,parked:true,slot:fleetID++});
  if(traffic.filter(n=>n.parked).length>32)traffic.splice(traffic.findIndex(n=>n.parked),1);
- Object.assign(player,{car:false,ride:false,vehicle:null,speed:0});autoDrive=false;
+ Object.assign(player,{car:false,ride:false,vehicle:null,speed:0,lean:0});autoDrive=false;
  if(!step)return;
- for(const s of [-1,1,2,-2]){
-  const r=c.bike?.98:1.56,dx=x+r*cos(a)*s,dz=z-r*sin(a)*s;
+ for(let i=0;i<exitOffsets.length;i++){
+  const s=exitOffsets[i],r=c.bike?.98:1.56,dx=x+r*cos(a)*s,dz=z-r*sin(a)*s;
   if(!blocked(dx,dz,.25)){player.x=dx;player.z=dz;break}
  }
- positionCam(1);record();HUD();toast('વાહન અહીં ઊભું રાખ્યું છે.')
+ positionCam(1);record();HUD();toast('Vehicle parked here.')
 }
 function car(){
  if(player.vehicle)return leaveVehicle();
  if(!bag().car)return kit();
- if(inside||courier)return toast('બહાર જઈને કામ પતાવ્યા પછી કાર ચલાવો.');
- if(!player.car&&blocked(player.x,player.z,1))return toast('કાર માટે ખુલ્લી જગ્યાએ જાઓ.');
- autoDrive=false;player.actEnd=0;player.car=!(player.car&&player.ride);player.ride=player.car;player.speed=0;player.a=yaw;record();
- toast(player.car?'કાર • આગળ જાઓ અને વળો':'કારમાંથી ઊતરી ગયા')
+ if(inside||courier)return toast('Go outside and finish your job before driving the car.');
+ if(!player.car&&blocked(player.x,player.z,1))return toast('Move to an open spot for the car.');
+ autoDrive=false;player.actEnd=0;player.car=!(player.car&&player.ride);player.ride=player.car;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
+ toast(player.car?'Car • Drive forward & steer':'Exited car')
 }
 function ride(){
  if(player.vehicle)return leaveVehicle();
  autoDrive=false;
- if(inside){return toast('પહેલાં ફ્લૅટની બહાર જાઓ.')}
+ if(inside)return toast('Step outside the flat first.');
  if(player.y>0)return;
- if(!player.ride&&blocked(player.x,player.z,.46)){toast('સ્કૂટર માટે થોડી ખુલ્લી જગ્યાએ જાઓ.');return}
- player.actEnd=0;player.ride=player.car||!player.ride;player.car=false;player.speed=0;player.a=yaw;record();
- toast(player.ride?'સ્કૂટર • આગળ જાઓ અને વળો':'સ્કૂટર પરથી ઊતરી ગયા')
+ if(!player.ride&&blocked(player.x,player.z,.46))return toast('Move to an open spot for the scooter.');
+ player.actEnd=0;player.ride=player.car||!player.ride;player.car=false;player.speed=0;player.lean=0;player.a=yaw;record();HUD();
+ toast(player.ride?'Scooter • Drive forward & steer':'Got off scooter')
 }
 function jump(){
  autoDrive=false;
@@ -76,6 +104,25 @@ function invoke(cmd){
  }
  if(cmd==='halt')return courier?jobDetails():clearPath();
  if(cmd==='job')return jobDetails();
+ if(cmd==='lights'){headlights=!headlights;toast(headlights?'Headlights ON':'Headlights OFF');if(typeof HUD==='function')HUD();return}
+ if(cmd==='horn'){
+  if(inside)return;
+  hornT=clock+.35;playHorn();
+  let reacted=false;
+  for(let i=0;i<crowd.length;i++){
+   const d=crowd[i];if(d.key)continue;
+   const dx=d.x-player.x,dz=d.z-player.z,dist=hypot(dx,dz);
+   if(dist<12&&dist>.05){
+    d.wave=true;d.gesture=clock+1.6;
+    const nx=d.x+dx/dist*.55,nz=d.z+dz/dist*.55;
+    if(!blocked(nx,nz,.25)){d.x=nx;d.z=nz}
+    d.a=atan2(-dx,-dz);reacted=true
+   }
+  }
+  for(let i=0;i<traffic.length;i++){const c=traffic[i];if(!c.parked&&hypot(c.x-player.x,c.z-player.z)<13){c.delay=0;reacted=true}}
+  if(reacted&&player.ride)toast('Honk! Clear the road!');
+  return
+ }
  if(cmd==='car')return car();
  if(cmd==='bike')return ride();
  if(cmd==='jump')return jump();
@@ -87,7 +134,12 @@ function invoke(cmd){
  if(k==='board')return board(+v);
  if(k==='leave')return leaveVehicle();
  if(k==='route')return setTarget(v);
- if(k==='zoom'){follow=follow>3.4?2.84:4.28;return}
+ if(k==='zoom'){
+  camMode=(camMode+1)%3;
+  follow=camMode===0?3.9:camMode===1?5.35:2.25;
+  toast('Camera: '+['Standard','Wide','Close'][camMode]);
+  return
+ }
  if(k==='friend'){const d=heroes[+v];if(d===player)return;faceOther(d);return talk(d.id)}
  if(k==='ped'){
   let d=crowd.find(n=>n.slot===+v);if(!d)return;
@@ -120,47 +172,108 @@ function blocked(x,z,r,cam=false){
 }
 function positionCam(dt){
  const d=player;
- const arm=follow+(d.ride?(d.car?2.9:1.4):0)+min(1.1,cinema*1.35),alpha=1-Math.exp(-dt*(cinema>0?7.9:17));
- let t=1.13+(d.ride?(d.car?.55:.11):0)+d.y*.55+(d.ride?0:.007*sin(d.p*2)*min(1,abs(d.speed)*.32)),dist=arm;
+ const speedRatio=d.ride?clamp(abs(d.speed)/30,0,1):0;
+ if(!choosing&&!inside&&typeof W!=='undefined'&&W&&H){
+  const targetFov=d.ride?1-speedRatio*.11:1;
+  camFovBoost=mix(camFovBoost,targetFov,1-Math.exp(-dt*5));
+  const ratio=W/H;
+  F=H*(ratio<.8?.88:ratio>2.1?1.06:.90)*camFovBoost
+ }else camFovBoost=1;
+ const baseArm=camMode===0?3.9:camMode===1?5.35:d.ride?(d.car?2.55:2.3):2.15;
+ const arm=baseArm+(d.ride?(camMode===2?0:d.car?2.6:1.25)+speedRatio*(camMode===2?.55:1.45):0)+min(1.1,cinema*1.35);
+ const alpha=1-Math.exp(-dt*(cinema>0?7.9:d.ride?11.5:16));
+ const shoulder=camMode===2&&!d.ride&&!inside?.38:0;
+ const vk=d.vehicle?.kind||(d.car?['suv','sports','sports','sedan'][d.id%4]:'');
+ let t=(camMode===2&&!d.ride?1.42:1.13)+(camMode===1&&d.ride?.2:0)+(d.ride?(d.car?(vk==='suv'||vk==='pickup'?.68:vk==='sports'?.34:.48):.13):0)+d.y*.55+(d.ride?0:.007*sin(d.p*2)*min(1,abs(d.speed)*.32));
+ let dist=arm;
  let dx=-sin(yaw)*cos(pitch),dz=-cos(yaw)*cos(pitch);
+ const sx=cos(yaw)*shoulder,sz=-sin(yaw)*shoulder;
  if(inside){
   const limitX=(Math.sign(dx)*5.34-d.x)/(dx||1e-10),limitZ=(Math.sign(dz)*4.2-80-d.z)/(dz||1e-10);
   dist=min(arm,abs(dx)>.0001?max(.18,limitX-.1):arm,abs(dz)>.0001?max(.18,limitZ-.1):arm);
   t+=.35*clamp((d.z+80.17)/.95,0,1)*clamp((-cos(yaw)-.38)/.4,0,1)
  }else{
-  const least=d.ride&&d.car?5.2:min(3.3,arm);
-  for(let q=least;q<arm;q+=.26)if(blocked(d.x+dx*q,d.z+dz*q,.16,true)){dist=max(least,q-.12);break}
+  const least=d.ride&&d.car?(camMode===2?2.1:4.8):min(camMode===2?1.8:3.3,arm);
+  for(let q=least;q<arm;q+=.26)if(blocked(d.x+sx+dx*q,d.z+sz+dz*q,.16,true)){dist=max(least,q-.12);break}
  }
- const desiredX=d.x+dist*dx,desiredZ=d.z+dist*dz;
+ const desiredX=d.x+sx+dist*dx,desiredZ=d.z+sz+dist*dz;
  camera.x=mix(camera.x,desiredX,alpha);camera.z=mix(camera.z,desiredZ,alpha);
  camera.y=mix(camera.y,clamp(t+dist*sin(pitch)+cinema*1.5,.4,inside?3.45:6.6),alpha);
- camera.yaw=atan2(d.x-camera.x,d.z-camera.z);
- camera.pitch=atan2(camera.y-t,hypot(camera.x-d.x,camera.z-d.z))
+ camera.yaw=atan2(d.x+sx-camera.x,d.z+sz-camera.z);
+ camera.pitch=atan2(camera.y-t,hypot(camera.x-d.x-sx,camera.z-d.z-sz))
+}
+function trafficHit(d,cx,cz,r){
+ if(inside)return false;
+ for(let i=0;i<traffic.length;i++){
+  const c=traffic[i],k=c.kind,cw=c.bike?.34:k==='auto'?.74:k==='suv'||k==='pickup'?1.04:k==='sports'?1.06:.92,cl=c.bike?.92:k==='auto'?1.16:k==='pickup'?2.44:k==='suv'?2.30:k==='sedan'||k==='taxi'||k==='sports'?2.26:1.92;
+  const dx1=cx-c.x,dz1=cz-c.z,lim=cl+r+.5;
+  if(dx1*dx1+dz1*dz1>lim*lim)continue;
+  const ca=cos(c.a),sa=sin(c.a);
+  const ex1=max(0,abs(dx1*ca-dz1*sa)-cw),ez1=max(0,abs(dx1*sa+dz1*ca)-cl);
+  const d1=ex1*ex1+ez1*ez1;
+  if(d1<r*r){
+   const dx0=d.x-c.x,dz0=d.z-c.z;
+   const ex0=max(0,abs(dx0*ca-dz0*sa)-cw),ez0=max(0,abs(dx0*sa+dz0*ca)-cl);
+   if(d1<=ex0*ex0+ez0*ez0)return true
+  }
+ }
+ return false
+}
+function canStep(d,x,z,r){
+ if(blocked(x,z,r)||trafficHit(d,x,z,r))return false;
+ const list=inside?heroes:crowd,minR=.21+r,minR2=minR*minR;
+ for(let i=0;i<list.length;i++){
+  const n=list[i];if(n===d)continue;
+  const dx=n.x-x,dz=n.z-z,d2=dx*dx+dz*dz;
+  if(d2<minR2){
+   const ox=n.x-d.x,oz=n.z-d.z;
+   if(ox*ox+oz*oz>d2)return false
+  }
+ }
+ return true
 }
 function move(dt){
  let d=player;
  let u=+worldKeys.has('KeyD')-worldKeys.has('KeyA')+control.x,v=+worldKeys.has('KeyW')-worldKeys.has('KeyS')+control.z;
  const run=control.run||worldKeys.has('ShiftLeft')||worldKeys.has('ShiftRight');
  const turnKey=+worldKeys.has('ArrowRight')-worldKeys.has('ArrowLeft');
- yaw+=turnKey*2.26*dt;
+ if(!d.ride)yaw+=turnKey*2.26*dt;
  if(worldKeys.has('ArrowUp'))v=1;if(worldKeys.has('ArrowDown'))v=-1;
  let goalSpeed=0,dir=d.a;
  if(abs(u)+abs(v)>.05||d.y>0||d.ride){d.actEnd=0;d.gesture=0}
+ const spd=abs(d.speed);
  if(d.ride){
-  yaw+=dt*u*(d.speed>4?1.85:2.4);
-  dir=yaw;goalSpeed=worldKeys.has("Space")?0:v*(d.vehicle?.kind==="auto"?(run?18:11):d.car?(run?34:20):run?24:14.2)
+  const steerIn=clamp(u+turnKey*.85,-1,1);
+  const steerRate=mix(1.15,2.45,clamp(spd/4.5,0,1))/(1+max(0,spd-8)*.024);
+  if(!autoDrive){
+   d.a+=dt*steerIn*steerRate*(d.speed<-.5?-1:1);
+   if(d.speed>.8)yaw=angle(yaw,d.a,1-Math.exp(-dt*(2.6+clamp(spd/14,0,1.8))));
+   else if(abs(steerIn)>.05&&d.speed>-.5)yaw=angle(yaw,d.a,1-Math.exp(-dt*3.5))
+  }
+  dir=d.a;
+  const vk=d.vehicle?.kind||(d.car?['suv','sports','sports','sedan'][d.id%4]:'');
+  const top=vk==='auto'?(run?18:11):vk==='sports'?(run?42:26):vk==='pickup'||vk==='suv'?(run?31:19):d.car?(run?35:21):run?24:14.2;
+  goalSpeed=worldKeys.has('Space')?0:v*(v<0?min(5.5,top*.4):top)
  }else if(abs(u)+abs(v)>.06){
   dir=yaw+atan2(u,v);goalSpeed=(run?(S.i===0?8.45:6.32):2.97)*min(1,hypot(u,v))*(inside?.75:1)
  }
- d.speed=mix(d.speed,goalSpeed,1-Math.exp(-dt*(d.ride?5:14)));if(abs(d.speed)<.04)d.speed=0;
- d.a=angle(d.a,dir,1-Math.exp(-dt*(d.ride?11:18)));
+ let rate=14;
+ if(d.ride){
+  const braking=worldKeys.has('Space')||goalSpeed*d.speed<-.5;
+  const vk=d.vehicle?.kind||(d.car?['suv','sports','sports','sedan'][d.id%4]:'');
+  rate=braking?10.5:abs(goalSpeed)>spd?(vk==='sports'?4.6:d.car?(vk==='auto'?3.8:vk==='suv'||vk==='pickup'?2.9:3.4):4.4):1.9
+ }
+ d.speed=mix(d.speed,goalSpeed,1-Math.exp(-dt*rate));if(abs(d.speed)<.04)d.speed=0;
+ const turnInput=clamp(u+turnKey*.75,-1,1);
+ const goalLean=d.ride&&!d.car?turnInput*clamp(abs(d.speed)/8.5,0,1)*.28:0;
+ d.lean=mix(d.lean||0,goalLean,1-Math.exp(-dt*9));
+ if(!d.ride||autoDrive)d.a=angle(d.a,dir,1-Math.exp(-dt*(d.ride?11:18)));
  const dx=sin(dir)*d.speed*dt,dz=cos(dir)*d.speed*dt,r=d.ride?(d.car?.965:.44):.246;
  let oldX=d.x,oldZ=d.z;
  if(abs(u)+abs(v)+abs(turnKey)>.09)autoDrive=false;
  routeStep(dt);
- const can=(x,z)=>!blocked(x,z,r)&&!traffic.some(c=>!inside&&abs(c.x-x)<.82+r&&abs(c.z-z)<1.22+r&&hypot(c.x-x,c.z-z)<hypot(c.x-d.x,c.z-d.z))&&!(inside?heroes:crowd).some(n=>n!==d&&hypot(n.x-x,n.z-z)<.21+r&&hypot(n.x-d.x,n.z-d.z)>hypot(n.x-x,n.z-z));
- if(dx&&can(d.x+dx,d.z))d.x+=dx;
- if(dz&&can(d.x,d.z+dz))d.z+=dz;
+ if(dx&&canStep(d,d.x+dx,d.z,r))d.x+=dx;
+ if(dz&&canStep(d,d.x,d.z+dz,r))d.z+=dz;
  const delta=hypot(d.x-oldX,d.z-oldZ);
  if(!autoDrive)d.p+=delta*(d.ride?3.15:mix(4.25,2.62,clamp((abs(d.speed)-2.9)/2.8,0,1)));
  if(delta<.0001&&goalSpeed!==0&&!d.ride)d.speed=0;
@@ -171,14 +284,14 @@ function move(dt){
  if(delta>.0001){
   steps+=delta;
   if(!inside){
-   let loc='home',near=1e6;
-   for(const [k,[x,z]] of Object.entries(sites)){let b=hypot(x-d.x,z-d.z);if(b<near){loc=k;near=b}}
-   if(near<20&&!bag().visits[loc]){
+   let loc='home',near=1e12;
+   for(const k in sites){const s=sites[k],bx=s[0]-d.x,bz=s[1]-d.z,b=bx*bx+bz*bz;if(b<near){loc=k;near=b}}
+   if(near<400&&!bag().visits[loc]){
     bag().visits[loc]=true;
-    if(Object.keys(bag().visits).length%5===0){fund(300);note(person()[0]+' • નવા વિસ્તારની શોધ +₹૩૦૦');toast('પાંચ નવા વિસ્તાર ફર્યા! +₹૩૦૦');save();paint()}
+    if(Object.keys(bag().visits).length%5===0){fund(300);note(person()[0]+' • New area explored +₹300');toast('5 new areas explored! +₹300');save();paint()}
    }
    if(loc!==S.loc){lastLoc=S.loc=loc;paint();record()}
-   if(goalSite&&hypot(sites[goalSite][0]-d.x,sites[goalSite][1]-d.z)<2.5){toast(sectors[goalSite]+' પહોંચી ગયા!');goalSite=''}
+   if(!courier&&goalSite&&hypot(sites[goalSite][0]-d.x,sites[goalSite][1]-d.z)<2.5){toast('Reached '+sectors[goalSite]+'!');goalSite=''}
   }
   if(steps>=62){steps=0;if(S.t<1440){
    S.t++;stepClock++;
@@ -194,22 +307,26 @@ function move(dt){
  positionCam(dt)
 }
 function others(dt){
- for(let d of heroes)if(inside&&d!==player&&!d.sitting){
-  const close=hypot(player.x-d.x,player.z-d.z);
-  if(close<6)d.a=angle(d.a,atan2(player.x-d.x,player.z-d.z),dt*2.55);
-  d.wave=d.gesture>clock||close<3.6&&sin(clock*1.3+d.id*2.34)>.78
- }
- if(inside)return;
- for(let d of crowd){
-  const near=hypot(player.x-d.x,player.z-d.z);
-  if(d.key){
-   if(near<6)d.a=angle(d.a,atan2(player.x-d.x,player.z-d.z),dt*3);
-   d.wave=d.gesture>clock||near<4&&sin(clock*1.33+d.id)>.42
-  }else{
-   if(d!==conversation||!modal.open)alongStreet(d,dt,false)
+ for(let i=0;i<heroes.length;i++){
+  const d=heroes[i];
+  if(inside&&d!==player&&!d.sitting){
+   const close=hypot(player.x-d.x,player.z-d.z);
+   if(close<6)d.a=angle(d.a,atan2(player.x-d.x,player.z-d.z),dt*2.55);
+   d.wave=d.gesture>clock||close<3.6&&sin(clock*1.3+d.id*2.34)>.78
   }
  }
- for(let car of traffic)alongStreet(car,dt,true)
+ if(inside)return;
+ for(let i=0;i<crowd.length;i++){
+  const d=crowd[i];
+  if(d.key){
+   const near=hypot(player.x-d.x,player.z-d.z);
+   if(near<6)d.a=angle(d.a,atan2(player.x-d.x,player.z-d.z),dt*3);
+   d.wave=d.gesture>clock||near<4&&sin(clock*1.33+d.id)>.42
+  }else if(d!==conversation||!modal.open){
+   alongStreet(d,dt,false);if(d.gesture>clock)d.wave=true
+  }
+ }
+ for(let i=0;i<traffic.length;i++)alongStreet(traffic[i],dt,true)
 }
 let conversation=null,dialogMix=0;
 function converse(dt){
@@ -252,71 +369,37 @@ function act(a,win){
 }
 
 
-// A road job. Pickup and drop-off have to be reached in the live simulation.
-let courier=null;
-let pickup,destination;
-const jobHUD=$('delivery');
-function jobPoint(){return courier?.loaded?destination:pickup}
-function faceRoute(){
- const k=courier.loaded?'manjal':'market';goalSite=k;player.speed=0;
- navigate(navNodes[k],sectors[k],autoDrive);pitch=.16;cinema=.42
-}
-function stopJob(){
- courier=null;clearPath();jobHUD.hidden=true
-}
-function startJob(a){
- if(courier)return jobDetails();
- if(!S.free&&S.t>1280)return toast('આજે પાર્સલ માટે પૂરતો સમય નથી.');
- dismiss();
- if(inside)door();
- goalSite='';courier={a,loaded:false,left:100,owner:S.i};
- leaveVehicle(false);player.car=false;player.ride=!blocked(player.x,player.z,.46);player.actEnd=0;player.y=player.vy=0;
- faceRoute();jobHUD.hidden=false;
- toast('પીળા ગોળામાં જઈને જય પાસેથી પાર્સલ લો.');
- record()
-}
-function jobDetails(){
- if(!courier)return;
- const bonus=courier.left>0?' • ઝડપથી પહોંચાડો તો બીજા ₹૨૦૦':'';
- dialog('પાર્સલની ડિલિવરી',`<p>${courier.loaded?'માંજલપુરમાં પીળા ગોળા સુધી જાઓ.':'ખંડેરાવ માર્કેટ પાસે પીળા ગોળામાંથી પાર્સલ લો. કૅમેરા આપોઆપ માંજલપુર તરફ વળશે.'} સ્કૂટર ચલાવવા માટે આગળની ચાવી દબાવી રાખો. દિશા બદલવા ડાબે કે જમણે વળો.</p>`+tr('મહેનતાણું',cash(courier.a.pay)+bonus)+yes('jobgo','રસ્તો બતાવો','pin')+row('jobstop','close','કામ છોડી દો','પૈસા નહીં મળે'),person()[0])
-}
-function jobStep(dt){
- if(!courier)return;
- const [x,z]=jobPoint();
- const distance=hypot(player.x-x,player.z-z);
- if(courier.loaded)courier.left=max(0,courier.left-dt);
- if(distance>3.28)return;
- if(!courier.loaded){
-  courier.loaded=true;faceRoute();record();
-  toast('પાર્સલ મળ્યું! ૧૦૦ સેકન્ડમાં પહોંચો તો બીજા ₹૨૦૦');return
+let lastDriveKey='',driveHudEl=null;
+function updateDriveHUD(){
+ let el=driveHudEl;
+ if(!el||el.isConnected===false){
+  el=$('drivehud');
+  if(!el){
+   const pad=$('pad');if(!pad)return;
+   el=document.createElement('div');el.id='drivehud';el.hidden=true;el.dataset.managed='1';
+   pad.appendChild(el);
+   if(typeof getComputedStyle==='function'&&getComputedStyle(el).position==='static'){
+    Object.assign(el.style,{position:'absolute',left:'50%',bottom:'16px',transform:'translateX(-50%)',display:'flex',alignItems:'center',gap:'10px',padding:'6px 14px',borderRadius:'20px',background:'rgba(12,18,20,.86)',border:'1px solid #fff3',color:'#ffca36',fontSize:'14px',zIndex:'4',whiteSpace:'nowrap',pointerEvents:'auto'});
+   }
+  }
+  driveHudEl=el
  }
- const {a,left}=courier;
- stopJob();leaveVehicle(false);player.speed=0;player.ride=false;
- const why=reason(a);
- if(why){record();return toast(why)}
- finish({...a,title:'પાર્સલ પહોંચાડ્યું',line:'સાલા, ગલીમાં ઘર નંબર સાત પછી સીધો સત્તર! તોય શોધી કાઢ્યું.'},left>0);
- record()
-}
-function jobDraw(){
- if(!courier)return;
- const [x,z]=jobPoint(),col=0xffc525;
- origin(x,.045,z,0);
- for(let i=0;i<32;i++){
-  const a=i*TAU/32,b=(i+1)*TAU/32;
-  const q=(a,r)=>point(sin(a)*r,0,cos(a)*r);
-  quad(q(a,3.27),q(b,3.27),q(b,3.01),q(a,3.01),i%4?col:cream)
+ if(inside||!player?.ride){if(!el.hidden)el.hidden=true;return}
+ if(el.hidden)el.hidden=false;
+ const vType=player.vehicle?vehicleName(player.vehicle):player.car?'Car':'Scooter';
+ const spd=typeof autoDrive!=='undefined'&&autoDrive?74:Math.round(abs(player.speed)*3.6);
+ const kmh=num(spd)+' km/h';
+ const lText=headlights?'Lights ON':'Lights OFF';
+ const key=vType+'|'+kmh+'|'+lText;
+ if(key===lastDriveKey)return;
+ lastDriveKey=key;
+ if(el.dataset.managed==='1'||el.children.length===0){
+  el.innerHTML=`<span>${vType}</span><b>${kmh}</b><button type="button" data-act="lights">${lText}</button><button type="button" data-act="horn">Horn</button>`
+ }else{
+  const spdEl=el.querySelector('.speed,b');if(spdEl&&spdEl.textContent!==kmh)spdEl.textContent=kmh;
+  const typeEl=el.querySelector('.kind,span');if(typeEl&&typeEl.textContent!==vType)typeEl.textContent=vType;
+  const lightBtn=el.querySelector('[data-act="lights"]');
+  if(lightBtn){lightBtn.classList.toggle('boost',headlights);if(!lightBtn.querySelector('svg'))lightBtn.textContent=lText}
  }
- origin(x,2.58+.18*sin(clock*4),z,camera.yaw);
- for(let s of [-1,1])rod([s*.61,.45,0],[0,0,0],.093,col,7);
- box(0,.79,0,.166,1.41,.18,col);
- flush()
-}
-function jobUpdate(){
- jobHUD.hidden=!courier;if(!courier)return;
- const [x,z]=jobPoint(),dx=x-player.x,dz=z-player.z,d=hypot(dx,dz);
- const heading=atan2(dx,dz)-camera.yaw;
- const message=(courier.loaded?'માંજલપુર':'પાર્સલ લો • બજાર')+'　'+num(Math.ceil(d/scale))+' મી.'+(courier.loaded&&courier.left>0?'　'+num(Math.ceil(courier.left))+' સે.':'');
- if(jobHUD.lastElementChild.textContent!==message)jobHUD.lastElementChild.textContent=message;
- jobHUD.firstElementChild.style.transform='rotate('+heading+'rad)'
 }
 

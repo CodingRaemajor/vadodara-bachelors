@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="gu">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>વડોદરા બૅચલર્સ</title>
+<title>Vadodara Bachelors</title>
 <meta name="theme-color" content="#101615">
-<meta name="description" content="ચાર દોસ્ત, એક ફ્લૅટ અને વડોદરાની મોજ. પૈસા કમાઓ, ઘર સંભાળો અને રવિવારે ભાડું ભરો.">
+<meta name="description" content="Four roommates, one Akota flat, and all of Vadodara. Earn cash, keep the flat clean, and pay rent every Sunday.">
 <link rel="preload" as="image" href="art/home.webp">
 <link rel="preload" as="font" type="font/woff" href="art/Bold.woff" crossorigin>
 <link rel="stylesheet" href="style.css">
@@ -16,23 +16,23 @@
 <div id="back"></div>
 <div id="viewport"><div id="scene"><div id="photo"></div><div id="particles"></div></div></div>
 <div id="stage" hidden>
-<canvas id="street" aria-label="વડોદરાની ગલીઓ"></canvas>
+<canvas id="street" aria-label="Streets of Vadodara"></canvas>
 <div id="markers"></div>
-<button id="talent" data-go="kit" title="મારી વસ્તુઓ"></button>
-<button id="speaker" class="round" data-go="sound" title="અવાજ"></button>
-<div id="gps" hidden><button data-act="auto" id="auto"></button><button data-act="halt" id="halt" title="માર્ગ બંધ કરો">×</button></div>
-<div id="pad"><button id="delivery" data-act="job" hidden><span>↑</span><b></b></button><div id="guide"><span>↑ ↓ ← →</span> ચાલો અને વળો　•　આસપાસ જોવા પડદો ખેંચો</div>
-<button id="stick" aria-label="ચાલવા માટે ખેંચો"><i id="knob"></i></button>
-<div class="mainkeys"><button id="run" class="round" data-act="sprint" title="દોડો"></button>
-<button id="jump" class="round" data-act="jump" title="કૂદકો"></button>
-<button id="bike" class="round" data-act="bike" title="સ્કૂટર"></button>
-<button id="look" class="round" data-act="zoom" title="કૅમેરા"></button></div>
+<button id="talent" data-go="kit" title="My Gear"></button>
+<button id="speaker" class="round" data-go="sound" title="Voice"></button>
+<div id="gps" hidden><button data-act="auto" id="auto"></button><button data-act="halt" id="halt" title="Cancel route">×</button></div>
+<div id="pad"><button id="delivery" data-act="job" hidden><span>↑</span><b></b></button><div id="guide"><span>WASD / Arrows</span> Move &amp; Steer　•　Drag screen to look around</div>
+<button id="stick" aria-label="Drag to move"><i id="knob"></i></button>
+<div class="mainkeys"><button id="run" class="round" data-act="sprint" title="Sprint"></button>
+<button id="jump" class="round" data-act="jump" title="Jump"></button>
+<button id="bike" class="round" data-act="bike" title="Scooter"></button>
+<button id="look" class="round" data-act="zoom" title="Camera"></button></div>
 <button id="interact" data-act="select" hidden></button>
-<button data-go="map" class="radar" title="નકશો"><canvas id="radar" width="216" height="216"></canvas><b>નકશો</b></button>
+<button data-go="map" class="radar" title="City Map"><canvas id="radar" width="216" height="216"></canvas><b>Map</b></button>
 </div></div>
 <div id="shade"></div>
 <div id="hot"></div>
-<button id="brand" aria-label="વડોદરા બૅચલર્સ • કેમ રમવું?" data-go="help"><strong>વડોદરા</strong><span>બૅચલર્સ</span></button>
+<button id="brand" aria-label="Vadodara Bachelors • How to play?" data-go="help"><strong>VADODARA</strong><span>BACHELORS</span></button>
 <div id="clock"></div>
 <div id="utility"></div>
 <section id="goals"></section>
@@ -43,7 +43,7 @@
 <dialog id="overlay" aria-labelledby="caption"></dialog>
 <div id="toast" role="status"></div>
 <audio id="music" loop preload="none" src="art/dhun.mp3"></audio>
-<div id="loading"><b>વડોદરા બૅચલર્સ</b><span>શહેર તૈયાર થઈ રહ્યું છે…</span></div>
+<div id="loading"><b>Vadodara Bachelors</b><span>Loading the city…</span></div>
 <script src="icons.js"></script>
 <script src="game.js"></script>
 <script src="roads.js"></script>
